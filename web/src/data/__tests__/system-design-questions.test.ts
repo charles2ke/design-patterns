@@ -189,8 +189,17 @@ describe('system design questions data', () => {
     expect(questionText('metrics-monitoring')).toContain('tenant series limit');
     expect(questionText('distributed-message-queue')).toContain('min.insync.replicas');
     expect(questionText('distributed-message-queue')).toContain('high watermark (HW)');
+    expect(questionText('distributed-message-queue')).toContain('now - f.caughtUpMs <= this.cfg.replicaLagTimeMaxMs');
+    expect(questionText('distributed-message-queue')).toContain(
+      'smallest LEO among ISR and recently caught-up followers',
+    );
+    expect(questionText('model-weight-distribution')).toContain('onNotFound(chunk: number, peer: string)');
+    expect(questionText('model-weight-distribution')).toContain('this.notFound.get(p.id)?.has(chunk)');
     expect(questionText('object-storage')).toContain('k ≤ 2m');
     expect(questionText('object-storage')).toContain('CommonPrefixes');
+    expect(questionText('object-storage')).toContain('item.group && passed(item.after, from)');
+    expect(questionText('object-storage')).toContain('strictly after the effective StartAfter or continuation-token cursor');
+    expect(questionText('proximity-service')).toContain('return hits.sort(order).slice(0, limit)');
     expect(questionText('model-weight-distribution')).toContain('rarest first');
   });
 

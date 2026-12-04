@@ -155,8 +155,8 @@ gc          compact extents under 50% live; free unreferenced bytes after 24 h`,
       points: [
         'With versioning on, each PUT appends a version and a DELETE without a version ID appends a delete marker that becomes current: GET returns 404 with x-amz-delete-marker: true and LIST skips the key, yet old versions stay readable by ID. Deleting the marker undeletes the object; lifecycle rules expire old versions and markers.',
         'A conditional write is a compare-and-set the range leader evaluates at commit. If-None-Match: * (S3, August 2024) succeeds only if no current version exists, a current delete marker counting as none; If-Match (November 2024) only if the current ETag matches, else 412, or 404 if none is current. Among racing conditional writes the first to commit wins.',
-        'ListObjectsV2: keys in UTF-8 binary order; max-keys defaults to 1,000, also the cap; each CommonPrefix (keys rolled up through the first delimiter after the prefix) counts as one entry; IsTruncated plus an opaque NextContinuationToken signal more. StartAfter may be any key, even a missing one.',
-        'Pitfalls the sample handles: JavaScript compares strings by UTF-16 code units, which sorts U+FF21 after an emoji where UTF-8 sorts it first; and a page that ends on a CommonPrefix must skip every key under it, or the next page repeats it.',
+        'ListObjectsV2: keys in UTF-8 binary order; max-keys defaults to 1,000, also the cap; each CommonPrefix (keys rolled up through the first delimiter after the prefix) counts as one entry only when strictly after the effective StartAfter or continuation-token cursor; IsTruncated plus an opaque NextContinuationToken signal more. StartAfter may be any key, even a missing one.',
+        'Pitfalls the sample handles: JavaScript compares strings by UTF-16 code units, which sorts U+FF21 after an emoji where UTF-8 sorts it first; CommonPrefixes at or before the effective StartAfter/continuation cursor are filtered before counting; and a page that ends on a CommonPrefix skips every key under it.',
       ],
     },
   ],
@@ -273,9 +273,10 @@ export class BucketIndex {
     for (let key = this.live[i]; key?.startsWith(prefix); key = this.live[i]) {
       const at = delimiter === '' ? -1 : key.indexOf(delimiter, prefix.length);
       const item = { after: at < 0 ? key : key.slice(0, at + delimiter.length), group: at >= 0 };
+      i = this.bound((k) => passed(k, item));
+      if (item.group && passed(item.after, from)) continue;
       if (item.group) page.commonPrefixes.push(item.after); // one entry for the whole group
       else page.contents.push({ key, etag: this.get(key)?.etag ?? '' }); // live keys have one
-      i = this.bound((k) => passed(k, item));
       page.keyCount += 1; // a page never holds more than 1,000 entries
       if (page.keyCount === Math.min(maxKeys, 1000) && this.live[i]?.startsWith(prefix)) {
         return { ...page, isTruncated: true, nextContinuationToken: encodeToken(item) };

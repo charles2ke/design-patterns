@@ -116,7 +116,7 @@ Topic events     320 partitions, RF 3 (one replica per AZ via broker.rack),
     flow: [
       'A producer maps each record to a partition with murmur2(key) % 320, batches per partition for linger.ms and sends compressed batches to each leader with acks=all, tagged with producer ID, epoch and sequence.',
       'The leader rejects the request with NOT_ENOUGH_REPLICAS while the ISR has fewer than 2 replicas, answers a retried duplicate with its original offsets, appends new batches to the active segment and parks the request.',
-      'Followers in the other two AZs long-poll Fetch from their log end offsets (LEO). Each fetch reports progress, so the leader raises the high watermark to the smallest LEO in the ISR and answers the parked requests the HW now covers.',
+      'Followers in the other two AZs long-poll Fetch from their log end offsets (LEO). Each fetch reports progress, so the leader raises the high watermark to the smallest LEO among ISR and recently caught-up followers and answers the parked requests the HW now covers.',
       'The KRaft quorum stores each partition’s replicas, leader, leader epoch and ISR. Leaders report ISR changes with AlterPartition; when a broker dies, the controller elects a new leader from the ISR and bumps the epoch.',
       'Consumers fetch their assigned partitions from the group’s committed offsets, receive only records below the high watermark, process them and then commit new offsets to the group coordinator in __consumer_offsets.',
       'Rolled segments are copied to object storage and deleted locally after 12 hours (local.retention.ms); the broker serves older offsets from the remote tier and deletes remote segments past 3 days (retention.ms).',
@@ -135,8 +135,8 @@ Topic events     320 partitions, RF 3 (one replica per AZ via broker.rack),
     {
       heading: 'Replication: the ISR and the high watermark',
       points: [
-        'Each partition has a leader and RF − 1 followers, spread across AZs by rack-aware assignment (broker.rack). Followers fetch like consumers from their log end offset (LEO), so each fetch acknowledges everything before it, and the leader sets the high watermark (HW) to the smallest LEO in the ISR.',
-        'The in-sync replica set (ISR) is the leader plus followers that caught up within replica.lag.time.max.ms (30 s; 10 s before Kafka 2.5). Caught up means reaching what the leader had at the previous fetch, so a follower that keeps pace under constant writes never lags out. A stalled one leaves after 30–45 s and rejoins once its LEO reaches the HW.',
+        'Each partition has a leader and RF − 1 followers, spread across AZs by rack-aware assignment (broker.rack). Followers fetch like consumers from their log end offset (LEO), so each fetch acknowledges everything before it, and the leader sets the high watermark (HW) to the smallest LEO in the ISR plus recently caught-up followers.',
+        'The in-sync replica set (ISR) is the leader plus followers that caught up within replica.lag.time.max.ms (30 s; 10 s before Kafka 2.5). Caught up means reaching what the leader had at the previous fetch, so a follower that keeps pace under constant writes never lags out. A stalled one leaves after 30–45 s; recent caught-up non-ISR followers still hold the HW at their LEO until they catch up and rejoin.',
         'Records below the HW are on every ISR member: consumers read only those, so they never see data a failover could erase, and acks=all is answered once the HW passes the batch. With min.insync.replicas 2, acks=all produces fail with NOT_ENOUGH_REPLICAS while the ISR is smaller, and since Kafka 3.7 the HW freezes too. The price: losing 2 of 3 replicas blocks writes.',
         'On a leader failure the KRaft controller (production-ready since 3.3; ZooKeeper was removed in 4.0) elects a new leader from the ISR and bumps the leader epoch. Every batch records its epoch, so replicas truncate divergent tails by epoch (KIP-101) rather than by a stale HW. Unclean leader election stays off by default.',
       ],
@@ -296,11 +296,15 @@ export class PartitionLeader<V> {
   }
 
   private advanceHighWatermark(): void {
-    // Kafka 3.7+ freezes the HW below min ISR, so committed data is on >= minIsr replicas. Kafka
-    // also waits for caught-up followers outside the ISR, so a chasing follower can rejoin.
+    // Kafka 3.7+ freezes the HW below min ISR, so committed data is on >= minIsr replicas. Include
+    // recently caught-up followers outside the ISR too, so continuous writes cannot outrun rejoin.
     if (this.isr.size + 1 >= this.minIsr) {
+      const now = this.cfg.now();
       let next = this.log.length;
-      for (const [id, f] of this.followers) if (this.isr.has(id)) next = Math.min(next, f.leo);
+      for (const [id, f] of this.followers) {
+        const recentlyCaughtUp = now - f.caughtUpMs <= this.cfg.replicaLagTimeMaxMs;
+        if (this.isr.has(id) || recentlyCaughtUp) next = Math.min(next, f.leo);
+      }
       this.hw = Math.max(this.hw, next); // the HW never moves backwards
     }
     for (const r of this.waiting) r.acked = r.lastOffset < this.hw;

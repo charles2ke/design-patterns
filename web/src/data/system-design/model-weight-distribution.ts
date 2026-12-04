@@ -122,7 +122,7 @@ Host NVMe         /nvme/models/flagship/<version>/*.safetensors, preallocated (8
       'Publish: the release pipeline uploads 160 safetensors shards and a manifest of per-file and per-chunk SHA-256 digests, signs the manifest with a KMS-held Ed25519 key and registers the release.',
       'Seed: the object store replicates the version once to the remote region; in each cluster, 8 seeds fetch disjoint 100 GB stripes with ranged GETs, verify each chunk and announce it to the tracker.',
       'Swarm: each host agent checks the manifest signature against its pinned keys, announces itself and fetches chunks rarest first from the tracker’s list: same-rack peers, then other racks, then seeds.',
-      'Verify and stage: each chunk is hashed before it is written to NVMe and advertised; a bad copy is dropped and fetched elsewhere. A cluster is staged once ≥ 98% of its hosts report STAGED.',
+      'Verify and stage: each chunk is hashed before it is written to NVMe and advertised; a bad copy is dropped and fetched elsewhere. A NOT_FOUND response invalidates that peer’s chunk claim before its request slot is released, so the retry picks another holder. A cluster is staged once ≥ 98% of its hosts report STAGED.',
       'Activate: the controller canaries 8 hosts, then works through clusters in batches that drain ≤ 5% of capacity; each host drains, loads from NVMe, warms up and passes golden prompts before taking traffic.',
       'Roll back or retire: rollback reloads the previous version from local disk; the next release evicts the oldest, so each host keeps 2 versions (1.6 TB).',
     ],
@@ -141,7 +141,7 @@ Host NVMe         /nvme/models/flagship/<version>/*.safetensors, preallocated (8
       points: [
         'Agents fetch the rarest chunk first, as in Bram Cohen’s "Incentives Build Robustness in BitTorrent" (2003): rare chunks get copied before their few holders are swamped, and a random tie-break spreads hosts across equally rare chunks.',
         'Endgame handles the tail: once the missing chunks fit in the 16-request window, free slots go to a second holder for chunks already in flight, and the slower copy is canceled when one verifies. BitTorrent’s endgame asks every peer; 2 holders cap the waste at the ≈ 1 GB window.',
-        'Limits keep the swarm stable and off serving’s path: transfers use a low-priority class capped at 10 GB/s (80% of the NIC), and a host keeps ≤ 4 requests per peer and 16 in total (≈ 1 GB of buffers). It serves ≤ 8 uploads of ≈ 1.25 GB/s and answers BUSY beyond that, so ≈ 5 sources fill a 6 GB/s disk.',
+        'Limits keep the swarm stable and off serving’s path: transfers use a low-priority class capped at 10 GB/s (80% of the NIC), and a host keeps ≤ 4 requests per peer and 16 in total (≈ 1 GB of buffers). It serves ≤ 8 uploads of ≈ 1.25 GB/s and answers BUSY beyond that, so ≈ 5 sources fill a 6 GB/s disk. BUSY frees the slot with backoff; NOT_FOUND invalidates the peer/chunk claim before the slot is freed.',
         'Every host is ours, so tit-for-tat choking is unnecessary and peer choice optimizes locality; seeds come last within a cluster, so they mostly serve chunks no peer has yet. Uber’s Kraken, Dragonfly (a CNCF project that began at Alibaba) and Meta’s Owl (OSDI 2022) also pair P2P transfer with central trackers or schedulers.',
       ],
     },
@@ -229,6 +229,7 @@ export class ChunkScheduler {
   private readonly asked = new Map<number, Set<string>>(); // chunk -> peers asked for it
   private readonly load = new Map<string, number>(); // peer -> requests outstanding
   private readonly bad = new Map<string, Set<number>>(); // peer -> chunks it sent corrupted
+  private readonly notFound = new Map<string, Set<number>>(); // stale tracker claims, peer -> chunks
   private readonly slow = new Set<string>(); // timed out; ranked last until it delivers
   private readonly hashes: readonly string[];
   private readonly opts: SchedulerOptions;
@@ -244,7 +245,11 @@ export class ChunkScheduler {
 
   get verified(): ReadonlySet<number> { return this.have; } // all this host advertises or serves
   upsertPeer(p: Peer): void {
-    if ((this.bad.get(p.id)?.size ?? 0) < this.opts.maxStrikes) this.peers.set(p.id, p);
+    if ((this.bad.get(p.id)?.size ?? 0) < this.opts.maxStrikes) {
+      this.peers.set(p.id, p);
+      const stale = this.notFound.get(p.id);
+      if (stale) for (const chunk of stale) if (!p.has.has(chunk)) stale.delete(chunk);
+    }
   }
   // The peer left or was banned: free its slots and return them so the caller sends Cancel.
   dropPeer(id: string): Req[] {
@@ -299,7 +304,7 @@ export class ChunkScheduler {
     return { status: 'stored', cancel };
   }
 
-  // Timeout, BUSY or NOT_FOUND: frees the slot to ask again; production backs off BUSY peers.
+  // Timeout and BUSY free the slot to ask again; NOT_FOUND uses onNotFound to invalidate the claim.
   release(chunk: number, peer: string, timedOut = false): void {
     const asked = this.asked.get(chunk);
     if (!asked?.delete(peer)) return;
@@ -308,12 +313,21 @@ export class ChunkScheduler {
     if (timedOut) this.slow.add(peer);
   }
 
+  // The tracker's bitfield was stale: exclude this peer/chunk before freeing the request slot.
+  onNotFound(chunk: number, peer: string): void {
+    if (this.asked.get(chunk)?.has(peer) !== true) return;
+    const stale = this.notFound.get(peer) ?? new Set<number>();
+    this.notFound.set(peer, stale.add(chunk));
+    this.release(chunk, peer);
+  }
+
   // Lowest (rank, load, random): same rack, other racks, seeds, other clusters, timed-out peers.
   private pickHolder(chunk: number, holders: Peer[], asked: Set<string>): Peer | undefined {
     const { rack, cluster, maxPerPeer } = this.opts;
     const free = holders.flatMap((p) => {
       const load = this.load.get(p.id) ?? 0;
-      if (asked.has(p.id) || load >= maxPerPeer || this.bad.get(p.id)?.has(chunk)) return [];
+      if (asked.has(p.id) || load >= maxPerPeer || this.bad.get(p.id)?.has(chunk)
+        || this.notFound.get(p.id)?.has(chunk)) return [];
       const near = p.cluster !== cluster ? 3 : p.seed ? 2 : p.rack === rack ? 0 : 1;
       const rank = this.slow.has(p.id) ? 4 : near;
       return [{ p, key: rank * (maxPerPeer + 1) + load + this.opts.random() }];

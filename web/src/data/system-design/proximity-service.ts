@@ -107,8 +107,8 @@ geo node memory (full copy on every node, ~5.1 GB; x2 while swapping snapshots)
       'An owner’s edit goes through the Places API, which validates the point, bumps version and commits to the sharded Places DB; CDC publishes the row to place_changes, keyed by place_id.',
       'Every hour a snapshot builder takes a consistent DB export, records the Kafka offsets it reflects, and writes the sorted geo array, summaries and schedules to blob storage.',
       'A geo node loads the newest snapshot, replays place_changes from those offsets into its overlay, and joins the load balancer once caught up; then it tails the topic, seconds behind.',
-      'A stateless search service validates the request and asks any geo node for up to 1,000 places within the radius that pass the category, status and "open now" filters.',
-      'The geo node covers the circle with ≤ 32 geohash cells, scans their key ranges in the array and overlay, and returns exact-distance matches; the service widens the radius if fewer than 10 match, then ranks and pages.',
+      'A stateless search service validates the request and asks any geo node for the top 1,000 exact-radius matches that pass the category, status and "open now" filters, ordered by the requested final score.',
+      'The geo node covers the circle with ≤ 32 geohash cells, scans their key ranges in the array and overlay, and returns candidates in the requested final order; it widens the radius if fewer than 10 match, then pages.',
       'Details for the 20 ids come from the detail cache (misses go to regional DB replicas; CDC events evict changed entries), returned with the radius used and a cursor.',
     ],
   },
@@ -134,7 +134,7 @@ geo node memory (full copy on every node, ~5.1 GB; x2 while swapping snapshots)
     {
       heading: 'Filters, ranking and pagination',
       points: [
-        'The geo node applies the category mask, status and "open now" before it takes the nearest 1,000; "open now" is computed per query from the place’s weekly hours in its IANA time zone. Filtering after the cut returns thin or empty pages when most of the nearest 1,000 are closed or off-category.',
+        'The geo node applies the category mask, status and "open now" before ranking; "open now" is computed per query from the place’s weekly hours in its IANA time zone. It selects the top 1,000 by the requested final score (distance or Bayesian rating × distance decay), not by distance before a "best" sort; production keeps that top set in a bounded heap.',
         'Ratings use a Bayesian average (C × m + Σ stars) ÷ (C + n) with prior m = 3.8 and weight C = 20: two 5-star reviews give (76 + 10) ÷ 22 ≈ 3.91, while 2,000 reviews averaging 4.6 give (76 + 9,200) ÷ 2,020 ≈ 4.59. The "best" sort multiplies this by a distance decay.',
         'Pages use an opaque, signed cursor holding the radius used and the last result’s (score, place_id); the next page re-runs the search and returns only results after it. OFFSET re-ranks from scratch, so a place that opens or closes between requests shifts later results into skips or repeats. The cursor’s price is that users cannot jump to an arbitrary page.',
         'When fewer than 10 places match, the service retries with 2.5× the radius, up to 50 km, and returns the radius it used, so the app can say "nothing within 2 km, showing within 5 km" instead of silently mixing distances.',
@@ -179,7 +179,7 @@ geo node memory (full copy on every node, ~5.1 GB; x2 while swapping snapshots)
   failureModes: [
     'Missed places at cell edges, near the poles or across 180°: users in Fiji or Svalbard see thin or empty results. Bounding coordinates, the pole and antimeridian cases and the 1 mm pad prevent it; CI compares random and edge-case searches with a brute-force scan.',
     'A geo node lags place_changes, so a place closed minutes ago still appears. Nodes leave the load balancer beyond 30 s of lag, alerts fire on lag and event age, and the search service drops results whose freshly fetched details say closed.',
-    'A 20 km search in a dense metro scans hundreds of thousands of entries, or a chain’s 20k-place import bloats the overlay; p99 climbs. Nodes fill a 1,000-entry heap from cells visited nearest-first and stop once the next cell lies past the 1,000th hit; bulk imports wait for a snapshot.',
+    'A 20 km search in a dense metro scans hundreds of thousands of entries, or a chain’s 20k-place import bloats the overlay; p99 climbs. Nodes keep the top 1,000 by the requested final score in a bounded heap; only distance ordering can stop at a spatial bound, while "best" needs a safe score upper bound or a full cover scan. Bulk imports wait for a snapshot.',
     'Bad coordinates: (0, 0) "Null Island", swapped lat/lng or a flipped sign put a café in the ocean, invisible to its neighbors. The Places API rejects or flags points far from the geocoded address, and a snapshot build fails loudly on an out-of-range point; nodes keep the last good one.',
     'Stale "open now": a cached page says open at 22:05 for a place that closed at 22:00, or a daylight saving switch shifts hours. The flag is computed per query from weekly hours and the IANA time zone, never cached, and holiday hours arrive as ordinary versioned edits.',
   ],
@@ -194,7 +194,7 @@ export type GeoIndex<P extends Place> = readonly { hash: string; place: Readonly
 
 export const EARTH_RADIUS_M = 6_371_000; // mean radius; boxes and distances use the same sphere
 export const MAX_RADIUS_M = 50_000;
-export const MAX_LIMIT = 1_000; // nearest matches handed to the ranker
+export const MAX_LIMIT = 1_000; // matches returned after requested ranking
 export const INDEX_LENGTH = 9; // 45-bit keys (packed into a u64 in production), ~4.8 m cells
 export const MAX_CELLS = 32; // a cover uses the finest length that needs at most this many cells
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'; // ascending ASCII, so string order = bit order
@@ -292,9 +292,11 @@ function lowerBound<P extends Place>(index: GeoIndex<P>, key: string): number {
   return lo;
 }
 
-/** Up to limit places within radiusMeters that pass keep, nearest first (ties by id). */
+/** Up to limit places within radiusMeters that pass keep, in the requested final order. */
 export function nearby<P extends Place>(index: GeoIndex<P>, lat: number, lng: number,
-  radiusMeters: number, limit: number, keep: (p: Readonly<P>) => boolean = () => true): Hit<P>[] {
+  radiusMeters: number, limit: number, keep: (p: Readonly<P>) => boolean = () => true,
+  order: (a: Hit<P>, b: Hit<P>) => number =
+    (a, b) => a.meters - b.meters || cmp(a.place.id, b.place.id)): Hit<P>[] {
   if (!isPoint(lat, lng)) throw new RangeError(\`bad point \${lat},\${lng}\`);
   if (!(radiusMeters > 0 && radiusMeters <= MAX_RADIUS_M)) throw new RangeError('bad radius');
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new RangeError('bad limit');
@@ -306,7 +308,7 @@ export function nearby<P extends Place>(index: GeoIndex<P>, lat: number, lng: nu
       if (meters <= radiusMeters && keep(place)) hits.push({ place, meters });
     }
   }
-  return hits.sort((a, b) => a.meters - b.meters || cmp(a.place.id, b.place.id)).slice(0, limit);
+  return hits.sort(order).slice(0, limit);
 }`,
   },
   followUps: [
