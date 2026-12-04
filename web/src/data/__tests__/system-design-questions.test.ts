@@ -180,6 +180,10 @@ describe('system design questions data', () => {
     expect(questionText('feature-flags')).toContain("'unknown operator'");
     expect(questionText('proximity-service')).toContain('asin(sin(r/R) ÷ cos(lat))');
     expect(questionText('online-judge')).toContain('WHERE attempt = $2');
+    expect(questionText('online-judge')).toContain(
+      'installs the new testset_hash, sets selected rows to QUEUED and increments attempt atomically',
+    );
+    expect(questionText('online-judge')).toContain('commits before jobs are enqueued');
     expect(questionText('online-judge')).toContain('as pending');
     expect(questionText('metrics-monitoring')).toContain('ALERTS_FOR_STATE');
     expect(questionText('metrics-monitoring')).toContain('tenant series limit');
