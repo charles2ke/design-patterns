@@ -63,7 +63,7 @@ in [`src/data/interview-questions.ts`](src/data/interview-questions.ts).
 
 ## System design interview questions
 
-`#/system-design` collects 27 system design prompts that candidates have
+`#/system-design` collects 36 system design prompts that candidates have
 publicly reported at Google, Amazon, Microsoft, Meta, OpenAI, Anthropic, Apple
 and other companies, grouped into **Easy**, **Medium** and **Hard**. Difficulty
 and company filters are mirrored in the URL (for example

@@ -11,7 +11,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
-              // The system design questions are ~550 KB of text. Splitting them into their own
+              // The system design questions are ~780 KB of text. Splitting them into their own
               // chunks keeps each under the 500 KB warning; they still load in parallel with the
               // lazy SystemDesignPage chunk.
               name: 'system-design-questions',

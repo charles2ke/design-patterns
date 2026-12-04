@@ -172,6 +172,42 @@ describe('system design questions data', () => {
     expect(questionText('ride-hailing')).toContain('activeSessions.get(id) !== sessionId');
   });
 
+  it('guards ID clocks, flag validation, judge attempts, alert state, ISR commits and listings', () => {
+    expect(questionText('unique-id-generator')).toContain('ClockMovedBackwardsError');
+    expect(questionText('unique-id-generator')).toContain('ClockUncertaintyError');
+    expect(questionText('unique-id-generator')).toContain('MAX_CLOCK_UNCERTAINTY_MS = 50');
+    expect(questionText('unique-id-generator')).toContain('highWaterMarkMs');
+    expect(questionText('game-leaderboard')).toContain('ZADD GT');
+    expect(questionText('game-leaderboard')).toContain('row_version');
+    expect(questionText('game-leaderboard')).toContain('retained after removal');
+    expect(questionText('game-leaderboard')).toContain('delayed v7 write is ignored');
+    expect(questionText('feature-flags')).toContain('unknown operators');
+    expect(questionText('feature-flags')).toContain("'unknown operator'");
+    expect(questionText('proximity-service')).toContain('asin(sin(r/R) ÷ cos(lat))');
+    expect(questionText('online-judge')).toContain('WHERE attempt = $2');
+    expect(questionText('online-judge')).toContain(
+      'installs the new testset_hash, sets selected rows to QUEUED and increments attempt atomically',
+    );
+    expect(questionText('online-judge')).toContain('commits before jobs are enqueued');
+    expect(questionText('online-judge')).toContain('as pending');
+    expect(questionText('metrics-monitoring')).toContain('ALERTS_FOR_STATE');
+    expect(questionText('metrics-monitoring')).toContain('tenant series limit');
+    expect(questionText('distributed-message-queue')).toContain('min.insync.replicas');
+    expect(questionText('distributed-message-queue')).toContain('high watermark (HW)');
+    expect(questionText('distributed-message-queue')).toContain('now - f.caughtUpMs <= this.cfg.replicaLagTimeMaxMs');
+    expect(questionText('distributed-message-queue')).toContain(
+      'smallest LEO among ISR and recently caught-up followers',
+    );
+    expect(questionText('model-weight-distribution')).toContain('onNotFound(chunk: number, peer: string)');
+    expect(questionText('model-weight-distribution')).toContain('this.notFound.get(p.id)?.has(chunk)');
+    expect(questionText('object-storage')).toContain('k ≤ 2m');
+    expect(questionText('object-storage')).toContain('CommonPrefixes');
+    expect(questionText('object-storage')).toContain('item.group && passed(item.after, from)');
+    expect(questionText('object-storage')).toContain('strictly after the effective StartAfter or continuation-token cursor');
+    expect(questionText('proximity-service')).toContain('return hits.sort(order).slice(0, limit)');
+    expect(questionText('model-weight-distribution')).toContain('rarest first');
+  });
+
   it('keeps diagrams to printable ASCII so the monospace layout lines up', () => {
     for (const { slug, architecture } of systemDesignQuestions) {
       expect(architecture.diagram, slug).toMatch(/^[\x20-\x7e\n]+$/);

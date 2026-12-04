@@ -29,26 +29,41 @@ function filterButton(group: 'Difficulty' | 'Company', name: string) {
 }
 
 describe('SystemDesignPage', () => {
-  it('groups every question under its difficulty level', () => {
-    render(<SystemDesignPage />);
+  it('introduces the page and gives every question a heading', () => {
+    render(<SystemDesignPage source={fixtures} />);
 
     expect(
       screen.getByRole('heading', { name: 'System Design Interview Questions', level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByText(/companies do not publish their interview questions/)).toBeVisible();
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+    ).toEqual(fixtures.map(({ title }) => title));
+  });
+
+  it('groups every question under its difficulty level', () => {
+    render(<SystemDesignPage />);
+
     expect(screen.getByRole('status')).toHaveTextContent(
       `Showing ${systemDesignQuestions.length} of ${systemDesignQuestions.length} questions`,
     );
+    // getByRole('region' | 'heading') resolves the role of every section and heading in the
+    // worked solutions, which is slow enough on the full catalogue to time out on CI. Articles
+    // are few, so find those and check the region each one sits in.
+    const articles = screen.getAllByRole('article');
+    expect(articles).toHaveLength(systemDesignQuestions.length);
     for (const level of ['Easy', 'Medium', 'Hard'] as const) {
       const expected = systemDesignQuestions.filter(({ difficulty }) => difficulty === level);
-      const section = screen.getByRole('region', { name: level });
+      const levelArticles = articles.splice(0, expected.length);
+      const region = levelArticles[0]!.closest('section');
 
-      expect(section).toHaveTextContent(`${expected.length} questions.`);
-      expect(
-        within(section)
-          .getAllByRole('heading', { level: 3 })
-          .map((heading) => heading.textContent),
-      ).toEqual(expected.map(({ title }) => title));
+      expect(region).toHaveRole('region');
+      expect(region).toHaveAccessibleName(level);
+      expect(region).toHaveTextContent(`${expected.length} questions.`);
+      levelArticles.forEach((article, index) => {
+        expect(article.closest('section')).toBe(region);
+        expect(article).toHaveAccessibleName(expected[index]!.title);
+      });
     }
   });
 
