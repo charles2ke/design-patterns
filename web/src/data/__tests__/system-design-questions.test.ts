@@ -174,8 +174,13 @@ describe('system design questions data', () => {
 
   it('guards ID clocks, flag validation, judge attempts, alert state, ISR commits and listings', () => {
     expect(questionText('unique-id-generator')).toContain('ClockMovedBackwardsError');
+    expect(questionText('unique-id-generator')).toContain('ClockUncertaintyError');
+    expect(questionText('unique-id-generator')).toContain('MAX_CLOCK_UNCERTAINTY_MS = 50');
     expect(questionText('unique-id-generator')).toContain('highWaterMarkMs');
     expect(questionText('game-leaderboard')).toContain('ZADD GT');
+    expect(questionText('game-leaderboard')).toContain('row_version');
+    expect(questionText('game-leaderboard')).toContain('retained after removal');
+    expect(questionText('game-leaderboard')).toContain('delayed v7 write is ignored');
     expect(questionText('feature-flags')).toContain('unknown operators');
     expect(questionText('feature-flags')).toContain("'unknown operator'");
     expect(questionText('proximity-service')).toContain('asin(sin(r/R) ÷ cos(lat))');

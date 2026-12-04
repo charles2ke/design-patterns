@@ -42,10 +42,12 @@ export const uniqueIdGenerator: SystemDesignQuestion = {
     'Coordination: ≤ 256 leases ÷ 10 s ≈ 26 etcd keepalives/s per region against 450k IDs/s minted, so etcd load grows with processes, never with IDs.',
   ],
   api: `Library: the primary path, in process, no network hop
-  const gen = new Snowflake({ workerId: 45, leaseValid, highWaterMarkMs })
+    const clockUncertaintyMs = () => clockMonitor.errorBoundMsOrInfinity()
+    const gen = new Snowflake({ workerId: 45, leaseValid, highWaterMarkMs, clockUncertaintyMs })
   leaseValid = () => !closing && performance.now() - lastRenewalSentAt < 30_000
   gen.nextId()      -> 122285031313035264n   (bigint)
-                       throws ClockMovedBackwardsError (clock back > 5 ms) or lease lapsed
+                       throws ClockMovedBackwardsError (back > 5 ms), ClockUncertaintyError
+                       (uncertainty > 50 ms), or lease lapsed
   toJsonId(id)      -> "122285031313035264"  (JSON always carries a string)
   fromJsonId(text)  -> bigint; RangeError for "", " 7", "0x7", "007" or >= 2^63 -> HTTP 400
 
@@ -53,7 +55,7 @@ POST /v1/ids:batch          regional ID service, for scripts and other languages
 { "count": 500 }            1..4096 per call
 -> 200 OK  { "ids": ["122285031314083840", "122285031314083841", "..."] }
 -> 400 Bad Request (count missing or outside 1..4096)
--> 503 Service Unavailable, Retry-After: 1  (clock moved back > 5 ms, or lease lapsed)
+-> 503 Service Unavailable, Retry-After: 1  (clock unsafe, clock moved back > 5 ms, or lease lapsed)
 No idempotency key: a retried call mints fresh IDs; unused IDs are harmless gaps.
 
 GET /v1/ids/{id}            decode, for debugging and support tools
@@ -106,11 +108,12 @@ Tables that use the IDs (example)
                        | /idgen/us-east/hwm/<n>       last ms used  |
                        +--------------------------------------------+
 
-  Every host: chrony with smeared time servers only, steps only at boot
+  Every host: chrony with smeared time servers only, steps only at boot;
+  trusted clock monitor supplies a conservative error bound before each wall-clock read
   us-west (region 1) and eu-west (region 2) run the same stack`,
     flow: [
       'Claim: at startup a pod picks a free number in its region’s slot and runs an etcd txn that creates /idgen/<region>/workers/<n> on a 30 s lease and deletes that worker’s high-water mark, returning the old value.',
-      'Warm-up: if a high-water mark came back, the generator starts above it; if not, the number is new or its last holder crashed, so the pod waits out the 1 s clock-skew allowance first. It renews the lease every 10 s, retrying failures every second.',
+      'Warm-up: the host must have a valid conservative clock-error estimate of at most 50 ms. If a high-water mark came back, the generator starts above it; if not, the number is new or its last holder crashed, so the pod waits out the 1 s clock-skew allowance first. It renews the lease every 10 s, retrying failures every second.',
       'Mint: a service calls nextId() in process. The library reads the clock, takes the next sequence number or the next millisecond, confirms the lease is still valid and packs time, worker and sequence into a bigint.',
       'Store: the service inserts the row with the ID as its BIGINT primary key and returns the ID to clients as a decimal string.',
       'Batch: scripts and other languages call POST /v1/ids:batch on the regional ID service, which runs the same library under its own worker IDs and returns up to 4,096 IDs per call.',
@@ -144,15 +147,16 @@ Tables that use the IDs (example)
         'Each pod claims a free number in its region’s slot with an etcd txn that succeeds only if /idgen/<region>/workers/<n> does not exist yet, attaching the key to a 30 s lease that it renews every 10 s. If the pod dies, etcd deletes the key when the lease expires.',
         'A holder that cannot renew must stop before anyone else can claim its number. The library treats the lease as lapsed 30 s after it sent its last successful renewal, measured on the monotonic clock; etcd cannot expire the lease any earlier, so a partitioned or paused pod stops first.',
         'On clean shutdown the pod stops minting, then a txn that checks it still owns the key writes its last-used ms to /idgen/<region>/hwm/<n> and deletes the worker key. The next claim deletes and returns that mark, and the new holder starts above it.',
-        'After a crash there is no mark, because the previous claim consumed it. The old holder stopped before its lease expired, so the new holder only waits out the worst clock offset between the two hosts: we allow 1 s and alert when chrony reports more than 50 ms.',
+        'After a crash there is no mark, because the previous claim consumed it. The old holder stopped before its lease expired, so the new holder only waits out the worst clock offset between the two hosts: each host must provide a conservative clock-error estimate no greater than 50 ms, and the new holder waits 1 s. The two healthy hosts can differ by at most 100 ms, within that quarantine.',
         'Kubernetes StatefulSet ordinals are the simpler static option and keep at most one pod per identity, but force-deleting a pod on an unreachable node can break that guarantee. Either way, two live holders of one worker ID mint duplicates almost at once, so the BIGINT primary key’s uniqueness check is the last line of defense.',
       ],
     },
     {
       heading: 'Clocks, leap seconds and restarts',
       points: [
-        'Wall clocks step backward after an NTP correction, a VM migration or an operator fixing the date. Twitter’s 2010 Snowflake refused to mint while its clock was behind its last timestamp and advised running NTP so that it never steps back; chrony’s common makestep 1.0 3 steps only during the first three updates, then slews.',
-        'Our policy: a regression of up to 5 ms keeps minting on the last-used millisecond and spends its remaining sequence numbers, waiting only if they run out. A larger regression throws ClockMovedBackwardsError, so the pod fails readiness and pages instead of reusing time.',
+        'Wall clocks step after an NTP correction, a VM migration or an operator fixing the date. Twitter’s 2010 Snowflake refused to mint while its clock was behind its last timestamp and advised running NTP so that it never steps back; chrony’s common makestep 1.0 3 steps only during the first three updates, then slews.',
+        'The clock monitor supplies a fresh, conservative absolute error bound, checked before every wall-clock read; it returns Infinity when its measurement is missing or stale. Missing, invalid or >50 ms uncertainty throws ClockUncertaintyError and fails readiness; a forward jump therefore cannot mint future timestamps merely because a skew alert fired.',
+        'Our backward policy: a regression of up to 5 ms keeps minting on the last-used millisecond and spends its remaining sequence numbers, waiting only if they run out. A larger regression throws ClockMovedBackwardsError, so the pod fails readiness and pages instead of reusing time.',
         'Leap seconds: smear them rather than step. Google’s public NTP spreads a leap second linearly over 24 hours, noon to noon UTC, so its clocks are up to ≈ 0.5 s off UTC at the leap. A host flipping between smeared and unsmeared servers trips the regression check, so the fleet never mixes the two.',
         'Sequence exhaustion: the 4,097th ID in one millisecond waits for the next one. Borrowing future milliseconds would hide the stall, but a restart that reads the real clock could reissue them. The sample spins for the wait, which a server would replace with a short sleep so it doesn’t block Node’s event loop.',
       ],
@@ -173,9 +177,9 @@ Tables that use the IDs (example)
     },
     {
       decision: 'Clock regression policy',
-      choice: 'Absorb up to 5 ms, fail closed beyond that',
+      choice: 'Absorb up to 5 ms backward; fail closed above 50 ms uncertainty',
       rationale:
-        'Routine NTP corrections cause no errors, and a large jump can never mint a duplicate. We accept that a host with a broken clock returns 503s until it is drained and fixed.',
+        'Routine NTP corrections cause no errors, and unbounded forward jumps cannot mint IDs. We accept that a host with a broken or unmonitored clock returns 503s until it is drained and fixed.',
     },
     {
       decision: 'Worker ID assignment',
@@ -192,7 +196,7 @@ Tables that use the IDs (example)
   ],
   failureModes: [
     'Duplicate worker ID (a split brain, a force-deleted StatefulSet pod, a copied config): two processes mint identical IDs. Inserts into one table fail with duplicate-key errors, which page; leases that stop before expiry prevent it, and an audit matches etcd holders to running pods.',
-    'Clock steps back by more than 5 ms: nextId throws ClockMovedBackwardsError, the pod fails readiness and drains, callers retry on healthy pods, and an alert names the host. No duplicates are minted; the cost is lost capacity until the clock catches up or the pod is rescheduled.',
+    'Clock moves too far or its error estimate is unavailable: nextId throws ClockUncertaintyError above 50 ms (or ClockMovedBackwardsError for a regression beyond 5 ms), and the pod fails readiness before minting. This prevents a crashed holder’s forward-dated IDs from being reused after its lease and the 1 s reassignment quarantine.',
     'Sequence exhaustion in a burst (a 4,096-ID batch, a backfill loop): each extra 4,096 IDs costs a wait of up to 1 ms, so 1M IDs on one worker take ≥ 244 ms (1,000,000 ÷ 4,096 ≈ 244.1). A wait-count metric reveals hot workers; spread big jobs across ID service pods.',
     'etcd outage: renewals fail, and 30 s after each pod’s last successful renewal the region stops minting, failing signups and orders. Renewals every 10 s, retried every second, hide outages under 15 s; a 5-node cluster survives two failed members, and the first failed renewal alerts.',
     'A JavaScript client parses IDs as numbers: 122285031313035264 and 122285031313035265 become the same double, printed as 122285031313035260, which the server decodes as worker 44, sequence 4,092. Send strings, reject numeric IDs at the API boundary and add a contract test.',
@@ -207,6 +211,7 @@ export const LAST_MS = EPOCH_MS + 2 ** 41 - 1; // 2095-09-07T15:47:35.551Z
 export const MAX_WORKER_ID = 1023;
 export const MAX_SEQUENCE = 4095;
 export const MAX_BACKWARD_MS = 5; // absorbs small NTP corrections; larger steps fail closed
+export const MAX_CLOCK_UNCERTAINTY_MS = 50; // must be covered by the host's trusted clock monitor
 export const MAX_POLLS = 1_000_000; // bounds the spin so a frozen clock cannot hang the caller
 const TIME_SHIFT = 22n;
 const WORKER_SHIFT = 12n;
@@ -220,9 +225,19 @@ export class ClockMovedBackwardsError extends Error {
   }
 }
 
+export class ClockUncertaintyError extends Error {
+  readonly uncertaintyMs: number;
+  constructor(uncertaintyMs: number) {
+    super(\`Clock uncertainty \${uncertaintyMs} ms exceeds the safe bound; refusing to mint IDs\`);
+    this.name = 'ClockUncertaintyError';
+    this.uncertaintyMs = uncertaintyMs;
+  }
+}
+
 export interface SnowflakeOptions {
   workerId: number;
   now?: () => number; // wall-clock ms (Date.now); injected for tests
+  clockUncertaintyMs: () => number; // fresh trusted bound; Infinity when missing or stale; checked on every read
   leaseValid?: () => boolean; // false once the worker ID lease may have expired
   highWaterMarkMs?: number; // last ms used by the previous holder of this worker ID
 }
@@ -234,6 +249,7 @@ function isIntIn(value: number, min: number, max: number): boolean {
 export class Snowflake {
   private readonly workerBits: bigint;
   private readonly now: () => number;
+  private readonly clockUncertaintyMs: () => number;
   private readonly leaseValid: () => boolean;
   // Node runs this single-threaded; a multithreaded port must update both fields under a lock.
   private lastMs: number;
@@ -245,6 +261,7 @@ export class Snowflake {
     if (!isIntIn(hwm, EPOCH_MS - 1, LAST_MS)) throw new RangeError(\`Bad highWaterMarkMs \${hwm}\`);
     this.workerBits = BigInt(workerId) << WORKER_SHIFT;
     this.now = opts.now ?? Date.now;
+    this.clockUncertaintyMs = opts.clockUncertaintyMs;
     this.leaseValid = opts.leaseValid ?? (() => true);
     this.lastMs = hwm;
   }
@@ -267,6 +284,14 @@ export class Snowflake {
   }
 
   private read(): number {
+    const uncertaintyMs = this.clockUncertaintyMs();
+    if (
+      !Number.isFinite(uncertaintyMs) ||
+      uncertaintyMs < 0 ||
+      uncertaintyMs > MAX_CLOCK_UNCERTAINTY_MS
+    ) {
+      throw new ClockUncertaintyError(uncertaintyMs);
+    }
     const ms = this.now();
     if (!isIntIn(ms, EPOCH_MS, LAST_MS)) throw new RangeError(\`Clock reading \${ms} out of range\`);
     if (this.lastMs - ms > MAX_BACKWARD_MS) {

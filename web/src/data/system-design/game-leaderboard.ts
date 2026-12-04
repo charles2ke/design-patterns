@@ -76,14 +76,16 @@ season_scores     one row per (season, player); changed in the same transaction
   points          int          0..1,000,000: LEAST(points + award, 1000000)
   reached_at      timestamptz  set to now() only when points change; the earlier time wins a tie
   banned          boolean      set by moderation; the projector turns it into ZREM
+  row_version     bigint       incremented on every score or moderation change; never reset
   final_rank      int          competition rank, written when the season turns final
   final_position  int          unique display order; index (season_id, final_position)
 
 seasons           season_id primary key, starts_at, ends_at, state: open | grace | final
 
 Redis (primary + 2 replicas): a derived index, rebuildable from season_scores
-  lb:2026-12      sorted set; member = player_id,
-                  score = points * 2^32 + (2^32 - 1 - ms from season start to reached_at)`,
+  lb:{2026-12}:scores    sorted set; member = player_id,
+                         score = points * 2^32 + (2^32 - 1 - ms from season start to reached_at)
+  lb:{2026-12}:versions  hash; player_id -> last applied row_version, retained after removal`,
   architecture: {
     diagram: `+--------------+  POST /v1/matches  +-------------+
 | Game servers |------------------->|  Match API  |
@@ -141,8 +143,9 @@ Players (top 100 cached for 1 s per API server)`,
       heading: 'Source of truth, rebuilds and seasons',
       points: [
         'PostgreSQL is the source of truth and Redis a derived index. The Match API answers only after the transaction commits to a synchronous standby, so a Redis outage delays rank updates but loses nothing; the projector drains the Kafka backlog when Redis returns.',
-        'Because each Redis write is an absolute total under ZADD GT, a rebuild is a plain scan: keep the projector running and page through season_scores issuing ZADD GT, in any order. A nightly job compares pages of rows with ZMSCORE results and repairs drift, such as a ban that raced the scan.',
-        'Each season has its own key (lb:2026-12), so a reset is a new empty key, and a result’s season comes from its ended_at. After a 15-minute grace period a job writes final_rank with RANK() OVER (ORDER BY points DESC), which gives competition ranks, and final_position in display order; past boards are range reads on (season_id, final_position), and UNLINK frees the key in the background.',
+        'Each source row has a monotonic row_version that changes with points or moderation. A Redis Lua script compares it with lb:{2026-12}:versions and applies the row only when it is newer; the score and version keys share a hash tag so the check and write are atomic in Redis Cluster. Newer unbanned rows use ZADD GT, newer banned rows use ZREM, and the version hash keeps its tombstone after removal.',
+        'A rebuild can scan season_scores while CDC stays live because both use that same version-fenced script. If a scan read an unbanned row at v7 and a ban at v8 lands first, the delayed v7 write is ignored instead of resurrecting the player. A nightly job compares pages with ZMSCORE to repair other drift.',
+        'Each season has its own keys (lb:{2026-12}:scores and lb:{2026-12}:versions), so a reset is a new empty pair, and a result’s season comes from its ended_at. After a 15-minute grace period a job writes final_rank with RANK() OVER (ORDER BY points DESC), which gives competition ranks, and final_position in display order; past boards are range reads on (season_id, final_position), and UNLINK frees the keys in the background.',
       ],
     },
     {
@@ -191,7 +194,7 @@ Players (top 100 cached for 1 s per API server)`,
     'Duplicate or reordered results: a game server retries after a timeout, or CDC redelivers. The match_id key turns a retry into 200 duplicate and a reused ID with different awards into 409 plus an alert, and ZADD GT ignores any stale total.',
     'Redis primary loss: Sentinel promotes a replica, but asynchronous replication can drop the newest writes, so the projector rewinds its Kafka offsets a few minutes and replays absolute totals; if every copy is lost, rebuild from season_scores in ≈ 4 minutes.',
     'Hot top-of-board reads at season end or during a streamed tournament: each API server caches the top 100 for 1 s, so Redis sees one ZRANGE per server per second, and rank reads spread over replicas; alert on Redis CPU and p99 latency.',
-    'Forged results: clients never report scores. Only game servers with mTLS certificates can post, points are bounded per match, and anomaly checks (points per hour, win streaks) hold outliers for review; a ban sets banned, which the projector turns into ZREM.',
+    'Forged results: clients never report scores. Only game servers with mTLS certificates can post, points are bounded per match, and anomaly checks (points per hour, win streaks) hold outliers for review; a ban increments row_version and removes the member, while the retained version fence rejects delayed score writes.',
     'Season rollover race: a match ending at 23:59:58 is reported after midnight. Its season comes from ended_at, so it lands in the old season during the 15-minute grace period; later reports get 422 and are logged, and future ended_at values are rejected.',
   ],
   code: {
@@ -313,7 +316,7 @@ export class SeasonLeaderboard {
     {
       question: 'How would you add regional and weekly boards?',
       answer:
-        'Each one is another totals row per player and another sorted set, written by the same transaction and projector: lb:2026-12:eu or lb:2026-W49. Fix a player’s region for the season so they never sit on two regional boards. A result then costs one row update and one ZADD GT per board it belongs to, and a weekly key is dropped after its week plus the grace period.',
+        'Each one is another totals row per player and another sorted set, written by the same transaction and projector: lb:{2026-12:eu}:scores or lb:{2026-W49}:scores, each with a matching version hash. Fix a player’s region for the season so they never sit on two regional boards. A result then costs one row update and one ZADD GT per board it belongs to, and a weekly key pair is dropped after its week plus the grace period.',
     },
     {
       question: 'What changes if the score is a skill rating that can go down?',
