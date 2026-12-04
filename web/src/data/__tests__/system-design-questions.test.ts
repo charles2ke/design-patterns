@@ -172,6 +172,24 @@ describe('system design questions data', () => {
     expect(questionText('ride-hailing')).toContain('activeSessions.get(id) !== sessionId');
   });
 
+  it('guards ID clocks, flag validation, judge attempts, alert state, ISR commits and listings', () => {
+    expect(questionText('unique-id-generator')).toContain('ClockMovedBackwardsError');
+    expect(questionText('unique-id-generator')).toContain('highWaterMarkMs');
+    expect(questionText('game-leaderboard')).toContain('ZADD GT');
+    expect(questionText('feature-flags')).toContain('unknown operators');
+    expect(questionText('feature-flags')).toContain("'unknown operator'");
+    expect(questionText('proximity-service')).toContain('asin(sin(r/R) ÷ cos(lat))');
+    expect(questionText('online-judge')).toContain('WHERE attempt = $2');
+    expect(questionText('online-judge')).toContain('as pending');
+    expect(questionText('metrics-monitoring')).toContain('ALERTS_FOR_STATE');
+    expect(questionText('metrics-monitoring')).toContain('tenant series limit');
+    expect(questionText('distributed-message-queue')).toContain('min.insync.replicas');
+    expect(questionText('distributed-message-queue')).toContain('high watermark (HW)');
+    expect(questionText('object-storage')).toContain('k ≤ 2m');
+    expect(questionText('object-storage')).toContain('CommonPrefixes');
+    expect(questionText('model-weight-distribution')).toContain('rarest first');
+  });
+
   it('keeps diagrams to printable ASCII so the monospace layout lines up', () => {
     for (const { slug, architecture } of systemDesignQuestions) {
       expect(architecture.diagram, slug).toMatch(/^[\x20-\x7e\n]+$/);

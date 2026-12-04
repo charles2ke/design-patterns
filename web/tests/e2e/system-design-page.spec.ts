@@ -11,7 +11,7 @@ test('groups the questions by difficulty and explains the company tags', async (
   for (const level of ['Easy', 'Medium', 'Hard']) {
     await expect(page.getByRole('heading', { name: level, level: 2 })).toBeVisible();
   }
-  await expect(page.getByRole('status')).toHaveText('Showing 27 of 27 questions');
+  await expect(page.getByRole('status')).toHaveText('Showing 36 of 36 questions');
   await expect(page.getByText(/companies do not publish their interview questions/)).toBeVisible();
 
   const chipTops = await page
@@ -39,7 +39,7 @@ test('difficulty and company filters are shareable through the URL', async ({ pa
     'aria-pressed',
     'true',
   );
-  await expect(page.getByRole('status')).toHaveText('Showing 4 of 27 questions');
+  await expect(page.getByRole('status')).toHaveText('Showing 4 of 36 questions');
   await expect(page.getByRole('heading', { name: 'Easy', level: 2 })).toHaveCount(0);
   await expect(page.getByRole('article')).toHaveCount(4);
 });

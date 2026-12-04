@@ -5,21 +5,30 @@ import { chatgpt } from './system-design/chatgpt';
 import { collaborativeEditor } from './system-design/collaborative-editor';
 import { distributedCache } from './system-design/distributed-cache';
 import { distributedKvStore } from './system-design/distributed-kv-store';
+import { distributedMessageQueue } from './system-design/distributed-message-queue';
 import { enterpriseSearchRag } from './system-design/enterprise-search-rag';
+import { featureFlags } from './system-design/feature-flags';
 import { fileSync } from './system-design/file-sync';
+import { gameLeaderboard } from './system-design/game-leaderboard';
 import { inMemoryDatabase } from './system-design/in-memory-database';
 import { jobScheduler } from './system-design/job-scheduler';
 import { llmInferenceServing } from './system-design/llm-inference-serving';
+import { metricsMonitoring } from './system-design/metrics-monitoring';
+import { modelWeightDistribution } from './system-design/model-weight-distribution';
 import { newsFeed } from './system-design/news-feed';
 import { notificationService } from './system-design/notification-service';
+import { objectStorage } from './system-design/object-storage';
+import { onlineJudge } from './system-design/online-judge';
 import { parkingGarage } from './system-design/parking-garage';
 import { paymentSystem } from './system-design/payment-system';
 import { presenceService } from './system-design/presence-service';
+import { proximityService } from './system-design/proximity-service';
 import { rateLimiter } from './system-design/rate-limiter';
 import { rideHailing } from './system-design/ride-hailing';
 import { shoppingCart } from './system-design/shopping-cart';
 import { ticketBooking } from './system-design/ticket-booking';
 import { typeahead } from './system-design/typeahead';
+import { uniqueIdGenerator } from './system-design/unique-id-generator';
 import { urlShortener } from './system-design/url-shortener';
 import { userSettingsService } from './system-design/user-settings-service';
 import { videoStreaming } from './system-design/video-streaming';
@@ -37,6 +46,9 @@ export const systemDesignQuestions: readonly SystemDesignQuestion[] = [
   userSettingsService,
   parkingGarage,
   shoppingCart,
+  uniqueIdGenerator,
+  gameLeaderboard,
+  featureFlags,
   // Medium
   rateLimiter,
   typeahead,
@@ -48,6 +60,9 @@ export const systemDesignQuestions: readonly SystemDesignQuestion[] = [
   webhookDelivery,
   chatgpt,
   distributedCache,
+  proximityService,
+  onlineJudge,
+  metricsMonitoring,
   // Hard
   llmInferenceServing,
   collaborativeEditor,
@@ -59,6 +74,9 @@ export const systemDesignQuestions: readonly SystemDesignQuestion[] = [
   webCrawler,
   jobScheduler,
   enterpriseSearchRag,
+  distributedMessageQueue,
+  objectStorage,
+  modelWeightDistribution,
 ];
 
 export const DIFFICULTY_DESCRIPTIONS: Record<SystemDesignDifficulty, string> = {
