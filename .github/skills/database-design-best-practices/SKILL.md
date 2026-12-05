@@ -6,7 +6,7 @@ description: Apply database design best practices for modeling, normalization, c
 # Database Design Best Practices
 
 Practical guidelines for building scalable, maintainable, and reliable data models.
-Mirrors the database section of the site: https://charles2ke.github.io/design-patterns/#/best-practices/database-design
+Mirrors the database section of the site: https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/database-design
 
 ## Model around real business entities
 

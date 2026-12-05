@@ -6,7 +6,7 @@ description: Apply the SOLID object-oriented design principles (single responsib
 # SOLID Principles
 
 Five object-oriented design principles that keep code easy to extend, test, and change.
-Complements the best-practices hub of the site: https://charles2ke.github.io/design-patterns/#/best-practices
+Complements the best-practices hub of the site: https://charles2ke.github.io/Open-Design-Patterns/#/best-practices
 
 ## Single responsibility
 

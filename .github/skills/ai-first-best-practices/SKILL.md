@@ -6,7 +6,7 @@ description: Apply AI-first best practices covering product design, reliability,
 # AI First Best Practices
 
 Practical guidelines for designing products and systems that responsibly build on AI.
-Mirrors the AI-first section of the site: https://charles2ke.github.io/design-patterns/#/best-practices/ai-first
+Mirrors the AI-first section of the site: https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/ai-first
 
 ## Design and product
 

@@ -111,7 +111,7 @@ export function QuizGame({
   );
 
   useEffect(() => {
-    if (gameState !== 'playing') return;
+    if (gameState !== 'playing') return undefined;
 
     const timer = setInterval(() => {
       setSecondsLeft((previous) => Math.max(previous - 1, 0));

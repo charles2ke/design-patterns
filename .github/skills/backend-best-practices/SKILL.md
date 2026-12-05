@@ -6,7 +6,7 @@ description: Apply backend best practices for architecture boundaries, data hand
 # Backend Best Practices
 
 Reliable, secure, and maintainable patterns for backend systems.
-Mirrors the backend section of the site: https://charles2ke.github.io/design-patterns/#/best-practices/backend
+Mirrors the backend section of the site: https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/backend
 
 ## Architecture and boundaries
 

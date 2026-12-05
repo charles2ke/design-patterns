@@ -100,15 +100,16 @@ npm run dev
 ## Deployment
 
 - Production builds use `VITE_BASE_PATH` so the app can be deployed under the
-  repository GitHub Pages path.
+  repository GitHub Pages path. The deploy workflow takes it from the Pages URL
+  reported by `actions/configure-pages`, so it follows repository renames.
 - Pushes to `main` automatically build `web/dist` and deploy it to GitHub
   Pages.
 - Each deployment writes `build-info.json` (commit SHA, ref and build time) into
   the published site, and the workflow fails if the live site does not serve the
   commit that was just deployed. Check
-  https://charles2ke.github.io/design-patterns/build-info.json to confirm what
+  https://charles2ke.github.io/Open-Design-Patterns/build-info.json to confirm what
   is currently live.
-- Default production URL: https://charles2ke.github.io/design-patterns/
+- Default production URL: https://charles2ke.github.io/Open-Design-Patterns/
 
 ## Scripts
 
