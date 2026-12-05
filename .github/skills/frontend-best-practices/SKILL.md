@@ -6,7 +6,7 @@ description: Apply front-end best practices for accessibility, performance, code
 # Front-End Best Practices
 
 Guidelines for building accessible, performant, and maintainable web applications.
-Mirrors the front-end section of the site: https://charles2ke.github.io/design-patterns/#/best-practices
+Mirrors the front-end section of the site: https://charles2ke.github.io/Open-Design-Patterns/#/best-practices
 
 ## Accessibility
 

@@ -15,6 +15,13 @@ class PatternsTest {
     }
 
     @Test
+    void numbersPatternsInCatalogOrder() {
+        for (int i = 0; i < Patterns.ALL.size(); i++) {
+            assertEquals(i + 1, Patterns.ALL.get(i).getId());
+        }
+    }
+
+    @Test
     void filtersByQueryAndCategory() {
         List<Pattern> filtered = PatternFilter.filterPatterns(Patterns.ALL, "global access", "Creational");
         assertEquals(1, filtered.size());

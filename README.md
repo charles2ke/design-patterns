@@ -14,7 +14,7 @@ A browsable React site for design patterns lives in [`web/`](web/README.md). It 
 - a **tough interview questions** page with the hardest design pattern and system design questions, each with a complete worked solution and code
 - a **system design** page with 36 frequently reported system design interview questions from Google, Amazon, Microsoft, Meta, OpenAI, Anthropic, Apple and other companies, grouped into Easy, Medium and Hard, each with a detailed solution, architecture diagram and reference code
 
-Live site: **Design Bible** — https://charles2ke.github.io/design-patterns/
+Live site: **Design Bible** — https://charles2ke.github.io/Open-Design-Patterns/
 
 ```bash
 cd web && npm install && npm run dev
@@ -29,16 +29,16 @@ guidance while writing or reviewing code. Every skill mirrors the matching page 
 
 | Skill | Guidance | Live page |
 | --- | --- | --- |
-| [`frontend-best-practices`](.github/skills/frontend-best-practices/SKILL.md) | Accessibility, performance, code quality, security, architecture | [Front-End](https://charles2ke.github.io/design-patterns/#/best-practices) |
-| [`backend-best-practices`](.github/skills/backend-best-practices/SKILL.md) | Boundaries, data and persistence, security and resilience, operations | [Backend](https://charles2ke.github.io/design-patterns/#/best-practices/backend) |
-| [`database-design-best-practices`](.github/skills/database-design-best-practices/SKILL.md) | Modeling, normalization, constraints, indexing, schema lifecycle | [Database Design](https://charles2ke.github.io/design-patterns/#/best-practices/database-design) |
-| [`ai-first-best-practices`](.github/skills/ai-first-best-practices/SKILL.md) | Product design, reliability, security and trust, cost and operations | [AI First](https://charles2ke.github.io/design-patterns/#/best-practices/ai-first) |
-| [`solid-principles`](.github/skills/solid-principles/SKILL.md) | Single responsibility, open/closed, Liskov substitution, interface segregation, dependency inversion | [SOLID Principles](https://charles2ke.github.io/design-patterns/#/best-practices/solid-principles) |
+| [`frontend-best-practices`](.github/skills/frontend-best-practices/SKILL.md) | Accessibility, performance, code quality, security, architecture | [Front-End](https://charles2ke.github.io/Open-Design-Patterns/#/best-practices) |
+| [`backend-best-practices`](.github/skills/backend-best-practices/SKILL.md) | Boundaries, data and persistence, security and resilience, operations | [Backend](https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/backend) |
+| [`database-design-best-practices`](.github/skills/database-design-best-practices/SKILL.md) | Modeling, normalization, constraints, indexing, schema lifecycle | [Database Design](https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/database-design) |
+| [`ai-first-best-practices`](.github/skills/ai-first-best-practices/SKILL.md) | Product design, reliability, security and trust, cost and operations | [AI First](https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/ai-first) |
+| [`solid-principles`](.github/skills/solid-principles/SKILL.md) | Single responsibility, open/closed, Liskov substitution, interface segregation, dependency inversion | [SOLID Principles](https://charles2ke.github.io/Open-Design-Patterns/#/best-practices/solid-principles) |
 
 ## Repository quick links
 
 - [Web app documentation](web/README.md)
-- [GitHub Pages deployment](https://charles2ke.github.io/design-patterns/)
+- [GitHub Pages deployment](https://charles2ke.github.io/Open-Design-Patterns/)
 - [Best-practice skills](.github/skills)
 - [Gang of Four catalog](#gang-of-four-gof-design-patterns)
 

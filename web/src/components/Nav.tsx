@@ -77,7 +77,7 @@ export function Nav({ currentPage }: NavProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsOpen(false);
